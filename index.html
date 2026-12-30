@@ -339,7 +339,7 @@ if(b.m=='arrow')for(let i=0;i<12;i++){const a=i*Math.PI/6+b.a;shots.push({x:b.x,
 if(b.m=='call'&&foes.filter(f=>f.extra).length<9)squad(b,3,true);
 if(b.m=='tired'){b.m='chase';b.t=2}else{b.m='tired';b.t=1.6}}}
 if(b.m=='dash'&&b.cool<=0&&power<=0&&dashT<=0&&air<=0&&dist(me,b)<52){b.cool=1;const lost=Math.min(army,30);army-=lost;say('Ăn húc! Mất '+lost+' ông')}}
-function win(){let best=time;if(!cheated)try{const b=+localStorage.getItem('loan592');if(b&&b<time)best=b;localStorage.setItem('loan592',best)}catch(e){}
+function win(){let best=time;if(!cheated)try{const b=+localStorage.getItem(bk());if(b&&b<time)best=b;localStorage.setItem(bk(),best)}catch(e){}
 paused=false;earn(500+200*save.y10);banner='🎉 Đủ <b>592 Lê Lợi</b> trong '+fmt(time)+'. Kỷ lục: '+fmt(best)+'. Nhà Minh đã chặn số của bạn.';show('home')}
 const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function draw(){const z=vw<600?.85:1,sw=vw/z,sh=vh/z,cx=me.x-sw/2,cy=me.y-sh/2;
@@ -460,27 +460,32 @@ const DEF=JSON.stringify(save);
 try{Object.assign(save,JSON.parse(localStorage.getItem('loan592save'))||{})}catch(e){}
 if(save.wp&&!save.wps.length){save.wps=[save.wp];save.wp=0}
 if(!FREE_TEST){if(!save.own.includes(save.hero))save.hero=0;save.wps=save.wps.filter(i=>save.wown.includes(i))}
-function store(){try{localStorage.setItem('loan592save',JSON.stringify(save))}catch(e){}}
-function keep(){save.t=Date.now();store();cloudSoon()}
+/* mỗi tài khoản một ngăn riêng, khách một ngăn riêng */
+const sk=()=>user?'loan592save_'+user.uid:'loan592save',bk=()=>user?'loan592_'+user.uid:'loan592';
+function store(){if(!syncing)ls(sk(),JSON.stringify(save))}
+function keep(){if(syncing)return;save.t=Date.now();store();cloudSoon()}
 /* tài khoản: chỉ bật khi trang có nạp Firebase (bản Netlify) */
-let auth=null,db=null,user=null,syncing=false,syncT=0,cloudNote='',busy=false;
+let fresh=false,auth=null,db=null,user=null,syncing=false,syncT=0,cloudNote='',busy=false;
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null};
 function use(json){const n=JSON.parse(DEF);try{Object.assign(n,JSON.parse(json)||{})}catch(e){}if(!FREE_TEST){if(!n.own.includes(n.hero))n.hero=0;n.wps=n.wps.filter(i=>n.wown.includes(i))}for(const k in save)delete save[k];Object.assign(save,n);store()}
 function cloudSoon(){if(user&&!syncing&&!syncT)syncT=setTimeout(push,2000)}
-function push(){clearTimeout(syncT);syncT=0;if(!user||syncing)return Promise.resolve();const b=+ls('loan592')||0;return db.collection('saves').doc(user.uid).set({data:JSON.stringify(save),best:b,t:save.t||0}).then(()=>note2('☁️ Đã lưu lên mây'),()=>note2('⚠️ Chưa lưu được lên mây'))}
+function push(){clearTimeout(syncT);syncT=0;if(!user||syncing)return Promise.resolve();const b=+ls(bk())||0;return db.collection('saves').doc(user.uid).set({data:JSON.stringify(save),best:b,t:save.t||0}).then(()=>note2('☁️ Đã lưu lên mây'),()=>note2('⚠️ Chưa lưu được lên mây'))}
 function note2(m){cloudNote=m;const el=$('cloud');if(el)el.textContent=m}
 function redraw(){if(state=='menu'&&(screen=='home'||screen=='acc'))show('home')}
-async function pull(u){syncing=true;user=u;note2('⏳ Đang tải dữ liệu...');redraw();
-try{const d=await db.collection('saves').doc(u.uid).get(),owner=ls('loan592uid'),c=d.exists?d.data():null;
-if(owner!=u.uid){if(c){if(!owner)ls('loan592guest',JSON.stringify(save));use(c.data);ls('loan592',c.best||null)}else{if(owner){use(DEF);ls('loan592',null)}ls('loan592guest',null)}paused=false}
-else if(c&&c.t>(save.t||0)){use(c.data);if(c.best)ls('loan592',c.best)}
-ls('loan592uid',u.uid);syncing=false;note2('☁️ Đã đồng bộ');if(!c||(save.t||0)>c.t)push();redraw()}
-catch(e){note2('⚠️ Không tải được dữ liệu. Kiểm tra mạng / Firestore rồi tải lại trang');redraw()}}
+function world(){paused=false;banner='';hero=HEROES[save.hero];reset()}
+async function pull(u){const isNew=fresh;fresh=false;syncing=true;user=u;
+if(isNew){const g=ls('loan592save'),gb=ls('loan592');if(g)ls(sk(),g);if(gb)ls(bk(),gb);ls('loan592save',null);ls('loan592',null)}
+const mine=ls(sk());use(mine||DEF);world();note2('⏳ Đang tải dữ liệu...');redraw();
+try{const d=await db.collection('saves').doc(u.uid).get();if(user!==u)return;const c=d.exists?d.data():null;syncing=false;
+const newer=c&&(!mine||c.t>=(save.t||0));if(newer){use(c.data);if(c.best)ls(bk(),c.best)}else store();world();note2('☁️ Đã đồng bộ');if(!newer)push();redraw()}
+catch(e){note2('⚠️ Không tải được dữ liệu. Kiểm tra mạng rồi tải lại trang');redraw()}}
 const ERR={'auth/email-already-in-use':'Tên này có người xài rồi','auth/invalid-credential':'Sai tên hoặc mật khẩu','auth/wrong-password':'Sai tên hoặc mật khẩu','auth/user-not-found':'Sai tên hoặc mật khẩu','auth/weak-password':'Mật khẩu ít nhất 6 ký tự','auth/invalid-email':'Tên chỉ gồm chữ không dấu, số, dấu . _ -','auth/operation-not-allowed':'Chưa bật Email/Password trong Firebase','auth/too-many-requests':'Thử nhiều quá, đợi xíu','auth/network-request-failed':'Mất mạng rồi'};
-async function sign(isNew){if(busy)return;const n=$('un').value.trim().toLowerCase(),pw=$('pw').value,msg=t=>{const el=$('amsg');if(el)el.textContent=t};if(!n||!pw)return msg('Nhập đủ tên với mật khẩu đã');if(!n.includes('@')&&!/^[a-z0-9._-]{3,20}$/.test(n))return msg('Tên 3-20 ký tự: chữ không dấu, số, . _ -');busy=true;msg('⏳ Đợi xíu...');
-try{const mail=n.includes('@')?n:n+'@loan592.game';await(isNew?auth.createUserWithEmailAndPassword(mail,pw):auth.signInWithEmailAndPassword(mail,pw))}catch(e){msg('❌ '+(ERR[e.code]||e.code||'Lỗi lạ'))}busy=false}
-function signedOut(){if(!user&&!ls('loan592uid'))return;clearTimeout(syncT);syncT=0;user=null;syncing=false;use(ls('loan592guest')||DEF);ls('loan592uid',null);ls('loan592guest',null);ls('loan592',null);paused=false;cloudNote='';redraw()}
-function initAccount(){if(!window.firebase)return;try{firebase.initializeApp({apiKey:"AIzaSyAXdU078GfHD-we5_CdHjzlf-k2gWQzu9I",authDomain:"loan-592.firebaseapp.com",projectId:"loan-592",storageBucket:"loan-592.firebasestorage.app",messagingSenderId:"932484588547",appId:"1:932484588547:web:b508b32801786eecd99a36"});auth=firebase.auth();db=firebase.firestore();auth.onAuthStateChanged(u=>u?pull(u):signedOut())}catch(e){auth=null}}
+async function sign(isNew){if(busy)return;const n=$('un').value.trim().toLowerCase(),pw=$('pw').value,msg=t=>{const el=$('amsg');if(el)el.textContent=t};if(!n||!pw)return msg('Nhập đủ tên với mật khẩu đã');if(!n.includes('@')&&!/^[a-z0-9._-]{3,20}$/.test(n))return msg('Tên 3-20 ký tự: chữ không dấu, số, . _ -');busy=true;msg('⏳ Đợi xíu...');fresh=isNew;
+try{const mail=n.includes('@')?n:n+'@loan592.game';await(isNew?auth.createUserWithEmailAndPassword(mail,pw):auth.signInWithEmailAndPassword(mail,pw))}catch(e){fresh=false;msg('❌ '+(ERR[e.code]||e.code||'Lỗi lạ'))}busy=false}
+function signedOut(){if(!user)return;clearTimeout(syncT);syncT=0;user=null;syncing=false;use(ls('loan592save')||DEF);world();cloudNote='';redraw()}
+/* máy đã đăng nhập bằng bản cũ: dọn dữ liệu về đúng ngăn */
+function migrate(){const id=ls('loan592uid');if(!id)return;const v=ls('loan592save'),g=ls('loan592guest'),bt=ls('loan592');if(v)ls('loan592save_'+id,v);if(bt)ls('loan592_'+id,bt);ls('loan592save',g);ls('loan592',null);ls('loan592guest',null);ls('loan592uid',null);use(g||DEF)}
+function initAccount(){if(!window.firebase)return;try{migrate();firebase.initializeApp({apiKey:"AIzaSyAXdU078GfHD-we5_CdHjzlf-k2gWQzu9I",authDomain:"loan-592.firebaseapp.com",projectId:"loan-592",storageBucket:"loan-592.firebasestorage.app",messagingSenderId:"932484588547",appId:"1:932484588547:web:b508b32801786eecd99a36"});auth=firebase.auth();db=firebase.firestore();auth.onAuthStateChanged(u=>u?pull(u):signedOut())}catch(e){auth=null}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&syncT)push()});
 function earn(n){if(cheated||!n)return;save.xu+=Math.round(n*(1+.2*save.gold));keep()}
 const RUNES=[
