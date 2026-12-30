@@ -70,6 +70,7 @@ h1{font-family:"Bungee",system-ui,sans-serif;color:var(--lac2);text-shadow:3px 3
 #card .opt{font-size:12px;padding:4px 7px;margin:2px;border-width:2px;background:#fff}#card .opt.on{background:var(--lac2);color:#fff}
 #sp{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 176px);width:68px;height:68px;border-radius:50%;padding:0;font-size:13px;font-weight:800;border:3px solid var(--gold2);color:#fff;background:radial-gradient(circle at 35% 30%,#2fa8a0,#0d4a55 75%);touch-action:none}#sp:disabled{filter:grayscale(1)}
 #af input{display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:10px;font:inherit;font-size:16px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:#000;user-select:text;-webkit-user-select:text}
+#card button[data-a=arena]{margin-top:10px;width:calc(100% - 8px);background:linear-gradient(135deg,#10151e,#176c83);color:#7de4ff;border:3px solid var(--gold2);border-radius:12px;font-family:Bungee,sans-serif;letter-spacing:1px;box-shadow:0 4px 0 var(--lac)}
 </style>
 <canvas id="c"></canvas>
 <div id="hud"><div class="tag" id="n">0 / 592</div><div class="tag" id="t">0:00</div><div class="tag" id="f">-- fps</div></div>
@@ -465,26 +466,31 @@ const sk=()=>user?'loan592save_'+user.uid:'loan592save',bk=()=>user?'loan592_'+u
 function store(){if(!syncing)ls(sk(),JSON.stringify(save))}
 function keep(){if(syncing)return;save.t=Date.now();store();cloudSoon()}
 /* tài khoản: chỉ bật khi trang có nạp Firebase (bản Netlify) */
-let fresh=false,auth=null,db=null,user=null,syncing=false,syncT=0,cloudNote='',busy=false;
+let fresh=false,auth=null,db=null,user=null,syncing=false,loaded=false,loading=false,retryT=0,syncT=0,cloudNote='',busy=false;
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null};
 function use(json){const n=JSON.parse(DEF);try{Object.assign(n,JSON.parse(json)||{})}catch(e){}if(!FREE_TEST){if(!n.own.includes(n.hero))n.hero=0;n.wps=n.wps.filter(i=>n.wown.includes(i))}for(const k in save)delete save[k];Object.assign(save,n);store()}
-function cloudSoon(){if(user&&!syncing&&!syncT)syncT=setTimeout(push,2000)}
-function push(){clearTimeout(syncT);syncT=0;if(!user||syncing)return Promise.resolve();const b=+ls(bk())||0;return db.collection('saves').doc(user.uid).set({data:JSON.stringify(save),best:b,t:save.t||0}).then(()=>note2('☁️ Đã lưu lên mây'),()=>note2('⚠️ Chưa lưu được lên mây'))}
+function cloudSoon(){if(user&&loaded&&!syncT)syncT=setTimeout(push,2000)}
+function push(){clearTimeout(syncT);syncT=0;if(!user||!loaded)return Promise.resolve();const b=+ls(bk())||0;return db.collection('saves').doc(user.uid).set({data:JSON.stringify(save),best:b,t:save.t||0}).then(()=>note2('☁️ Đã lưu lên mây'),()=>note2('⚠️ Chưa lưu được lên mây'))}
 function note2(m){cloudNote=m;const el=$('cloud');if(el)el.textContent=m}
 function redraw(){if(state=='menu'&&(screen=='home'||screen=='acc'))show('home')}
-function world(){paused=false;banner='';hero=HEROES[save.hero];reset()}
-async function pull(u){const isNew=fresh;fresh=false;syncing=true;user=u;
+/* đổi tài khoản: xoá sạch ván, hẹn giờ và trạng thái của tài khoản trước */
+function wipeAcc(){clearTimeout(syncT);clearTimeout(retryT);syncT=retryT=0;loaded=loading=syncing=false;cloudNote=''}
+function world(){paused=false;banner='';carry=0;rt={};joy=null;god=nocd=inf=cheated=false;godLabel();$('chat').hidden=$('cheat').hidden=true;hero=HEROES[save.hero];reset();if(state=='play')show('home')}
+async function pull(u){const changed=!user||user.uid!==u.uid,isNew=fresh;fresh=false;
+if(changed){wipeAcc();user=u;
 if(isNew){const g=ls('loan592save'),gb=ls('loan592');if(g)ls(sk(),g);if(gb)ls(bk(),gb);ls('loan592save',null);ls('loan592',null)}
-const mine=ls(sk());use(mine||DEF);world();note2('⏳ Đang tải dữ liệu...');redraw();
-try{const d=await db.collection('saves').doc(u.uid).get();if(user!==u)return;const c=d.exists?d.data():null;syncing=false;
-const newer=c&&(!mine||c.t>=(save.t||0));if(newer){use(c.data);if(c.best)ls(bk(),c.best)}else store();world();note2('☁️ Đã đồng bộ');if(!newer)push();redraw()}
-catch(e){note2('⚠️ Không tải được dữ liệu. Kiểm tra mạng rồi tải lại trang');redraw()}}
+syncing=loading=true;use(ls(sk())||DEF);world();note2('⏳ Đang tải dữ liệu...');redraw()}
+else if(loaded)return;
+const mine=ls(sk()),me_=user;
+try{const d=await db.collection('saves').doc(u.uid).get();if(user!==me_)return;const c=d.exists?d.data():null,newer=c&&(!mine||c.t>=(save.t||0));
+syncing=loading=false;loaded=true;if(newer){use(c.data);if(c.best)ls(bk(),c.best)}else store();if(!paused&&state=='menu')hero=HEROES[save.hero];note2('☁️ Đã đồng bộ');if(!newer)push();redraw()}
+catch(e){if(user!==me_)return;loading=false;if(mine)syncing=false;note2(mine?'⚠️ Chưa nối được mây, đang lưu tạm trên máy':'⚠️ Chưa tải được dữ liệu, chơi lúc này sẽ không lưu');redraw();clearTimeout(retryT);retryT=setTimeout(()=>{if(user===me_)pull(me_)},10000)}}
 const ERR={'auth/email-already-in-use':'Tên này có người xài rồi','auth/invalid-credential':'Sai tên hoặc mật khẩu','auth/wrong-password':'Sai tên hoặc mật khẩu','auth/user-not-found':'Sai tên hoặc mật khẩu','auth/weak-password':'Mật khẩu ít nhất 6 ký tự','auth/invalid-email':'Tên chỉ gồm chữ không dấu, số, dấu . _ -','auth/operation-not-allowed':'Chưa bật Email/Password trong Firebase','auth/too-many-requests':'Thử nhiều quá, đợi xíu','auth/network-request-failed':'Mất mạng rồi'};
 async function sign(isNew){if(busy)return;const n=$('un').value.trim().toLowerCase(),pw=$('pw').value,msg=t=>{const el=$('amsg');if(el)el.textContent=t};if(!n||!pw)return msg('Nhập đủ tên với mật khẩu đã');if(!n.includes('@')&&!/^[a-z0-9._-]{3,20}$/.test(n))return msg('Tên 3-20 ký tự: chữ không dấu, số, . _ -');busy=true;msg('⏳ Đợi xíu...');fresh=isNew;
 try{const mail=n.includes('@')?n:n+'@loan592.game';await(isNew?auth.createUserWithEmailAndPassword(mail,pw):auth.signInWithEmailAndPassword(mail,pw))}catch(e){fresh=false;msg('❌ '+(ERR[e.code]||e.code||'Lỗi lạ'))}busy=false}
-function signedOut(){if(!user)return;clearTimeout(syncT);syncT=0;user=null;syncing=false;use(ls('loan592save')||DEF);world();cloudNote='';redraw()}
+function signedOut(){if(!user)return;wipeAcc();user=null;use(ls('loan592save')||DEF);world();redraw()}
 /* máy đã đăng nhập bằng bản cũ: dọn dữ liệu về đúng ngăn */
-function migrate(){const id=ls('loan592uid');if(!id)return;const v=ls('loan592save'),g=ls('loan592guest'),bt=ls('loan592');if(v)ls('loan592save_'+id,v);if(bt)ls('loan592_'+id,bt);ls('loan592save',g);ls('loan592',null);ls('loan592guest',null);ls('loan592uid',null);use(g||DEF)}
+function migrate(){const id=ls('loan592uid');if(!id)return;const v=ls('loan592save'),g=ls('loan592guest'),bt=ls('loan592');if(v){ls('loan592backup_'+id,v);const o=ls('loan592save_'+id);let nv=0,ov=0;try{nv=JSON.parse(v).t||0;ov=JSON.parse(o).t||0}catch(e){}if(!o||nv>ov)ls('loan592save_'+id,v)}if(bt)ls('loan592_'+id,bt);ls('loan592save',g);ls('loan592',null);ls('loan592guest',null);ls('loan592uid',null);use(g||DEF)}
 function initAccount(){if(!window.firebase)return;try{migrate();firebase.initializeApp({apiKey:"AIzaSyAXdU078GfHD-we5_CdHjzlf-k2gWQzu9I",authDomain:"loan-592.firebaseapp.com",projectId:"loan-592",storageBucket:"loan-592.firebasestorage.app",messagingSenderId:"932484588547",appId:"1:932484588547:web:b508b32801786eecd99a36"});auth=firebase.auth();db=firebase.firestore();auth.onAuthStateChanged(u=>u?pull(u):signedOut())}catch(e){auth=null}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&syncT)push()});
 function earn(n){if(cheated||!n)return;save.xu+=Math.round(n*(1+.2*save.gold));keep()}
@@ -529,7 +535,7 @@ const held=()=>save.wps.map(i=>WEAPONS[i]).filter(Boolean);
 const wp=()=>{const h=held();return{dmg:h.reduce((v,w)=>v+w.dmg,0),r:Math.max(0,...h.map(w=>w.r)),cd:Math.max(.35,h.reduce((v,w)=>v*w.cd,1)),fx:h.map(w=>w.fx)}};
 let screen='home',banner='',paused=false;
 function show(to){screen=to;state='menu';const c=$('card'),btn=(act,txt,off)=>'<button data-a="'+act+'"'+(off?' disabled':'')+'>'+txt+'</button>',money='<p><b>🪙 '+save.xu+' xu</b></p>';
-if(to=='home')c.innerHTML='<h1>Loạn 592</h1>'+(banner?'<p>'+banner+'</p>':'')+money+(!auth?'':user?'<p>👤 <b>'+user.email.replace('@loan592.game','').replace(/[<>&]/g,'')+'</b> '+btn('out','Đăng xuất')+'<br><small id="cloud">'+cloudNote+'</small></p>':'<p>'+btn('acc','🔑 Đăng nhập / Đăng ký')+'<br><small>Đang chơi khách</small></p>')+'<p>Tướng: <b>'+HEROES[save.hero].n+'</b></p>'+(paused?btn('resume','▶ Chơi tiếp')+'<br>':'')+'<button id="go" data-a="play">⚔️ '+(paused?'Ván mới':'Khởi nghĩa!')+'</button><br>'+btn('heroes','🐎 Chọn tướng')+btn('shop','🛒 Shop')+btn('rune','🎖️ Phù hiệu')+btn('arms','⚔️ Vũ khí')+'<br>'+btn('help','📖 Hướng dẫn');
+if(to=='home')c.innerHTML='<h1>Loạn 592</h1>'+(banner?'<p>'+banner+'</p>':'')+money+(!auth?'':user?'<p>👤 <b>'+user.email.replace('@loan592.game','').replace(/[<>&]/g,'')+'</b> '+btn('out','Đăng xuất')+'<br><small id="cloud">'+cloudNote+'</small></p>':'<p>'+btn('acc','🔑 Đăng nhập / Đăng ký')+'<br><small>Đang chơi khách</small></p>')+'<p>Tướng: <b>'+HEROES[save.hero].n+'</b></p>'+(paused?btn('resume','▶ Chơi tiếp')+'<br>':'')+'<button id="go" data-a="play">⚔️ '+(paused?'Ván mới':'Khởi nghĩa!')+'</button><br>'+btn('heroes','🐎 Chọn tướng')+btn('shop','🛒 Shop')+btn('rune','🎖️ Phù hiệu')+btn('arms','⚔️ Vũ khí')+'<br>'+btn('help','📖 Hướng dẫn')+'<br>'+btn('arena','🎯 PIXEL ARENA');
 if(to=='acc'){c.innerHTML='<h2>Tài khoản</h2><form id="af"><input id="un" placeholder="Tên tài khoản" autocomplete="username" autocapitalize="none" maxlength="60"><input id="pw" type="password" placeholder="Mật khẩu (từ 6 ký tự)" autocomplete="current-password"><button type="submit">Đăng nhập</button><button type="button" data-a="reg">Tạo mới</button></form><p id="amsg"></p><p><small>Tạo mới thì tiến trình đang chơi khách sẽ chuyển vào tài khoản. Quên mật khẩu là không lấy lại được, nhớ kỹ nha.</small></p>'+btn('home','← Chơi khách');$('af').onsubmit=e=>{e.preventDefault();sign(false)}}
 if(to=='help')c.innerHTML=$('help').innerHTML+'<p>Xu: 2 Lê Lợi gom được = 1 xu, hạ trùm thưởng lớn.</p>'+btn('home','← Quay lại');
 if(to=='heroes')c.innerHTML='<h2>Chọn tướng</h2>'+money+HEROES.map((h,i)=>{const own=FREE_TEST||save.own.includes(i);return'<div class="row"><canvas width="64" height="64"></canvas><div><b>'+h.n+'</b><small>'+h.d+'</small><small>'+(h.sk?h.sk.map(k=>k[0]).join(' · '):'💨 Phóng · 📢 Rống · ☄️ Đập')+'</small><small>🔥 Nộ: '+(h.ult?h.ult.name:'NGƯU ĐẦU MÃ DIỆN')+'</small></div>'+btn('h'+i,save.hero==i?'Đang dùng':own?'Chọn':h.cost+' xu',save.hero==i||(!own&&save.xu<h.cost))+'</div>'}).join('')+btn('home','← Quay lại');
@@ -540,7 +546,10 @@ if(to=='shop')c.innerHTML='<h2>Shop</h2>'+money+ITEMS.map((t,i)=>{const lv=save[
 $('box').style.display='flex';c.scrollTop=0}
 function start(){loadRunes();paused=false;hero=HEROES[save.hero];reset();army=save.army*20+0;shield=5*save.x15;zap=call=guard=streak=streakT=hits=0;reborn=false;rt={};for(let i=0;i<10*save.z1;i++)groups.push(group());if(save.v3)beast=dur();joy=null;god=nocd=inf=cheated=false;godLabel();$('chat').hidden=$('cheat').hidden=true;state='play';$('box').style.display='none'}
 $('card').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
+if(loading&&!['out','help','home','acc'].includes(a))return;
 if(a=='play')return start();
+if(a=='arena'){if(paused&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Bấm lần nữa (mất ván đang dở)';return}
+const go=()=>{location.href='./pixel_arena.html'};if(syncT)Promise.race([push(),new Promise(r=>setTimeout(r,2000))]).then(go,go);else go();return}
 if(a=='reg')return sign(true);
 if(a=='out'){return Promise.race([syncT?push():0,new Promise(r=>setTimeout(r,3000))]).then(()=>auth.signOut())}
 if(a[0]=='W'){const i=+a.slice(1),w=WEAPONS[i];if(i==0)save.wps=[];else if(save.wps.includes(i))save.wps=save.wps.filter(v=>v!=i);else{if(save.wps.length>=3)return;if(!FREE_TEST&&!save.wown.includes(i)){if(save.xu<w.cost)return;save.xu-=w.cost;save.wown.push(i)}save.wps.push(i)}keep();const top=$('card').scrollTop;show('arms');$('card').scrollTop=top;return}
