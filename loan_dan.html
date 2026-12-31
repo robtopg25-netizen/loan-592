@@ -1,0 +1,305 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Loạn Đạn Đại Chiến</title>
+<meta name="claude:search" content="Game bắn súng nhìn từ trên xuống đấu với bot: sinh tồn, boss rush và đại loạn đấu. Có nhiều súng, lựu đạn, lướt, đồng đội, nâng cấp và thành tích. Chơi bằng cảm ứng hoặc bàn phím và chuột.">
+<style>
+:root{--bg:#10141f;--panel:#1b2233;--fg:#eef2ff;--mute:#93a0bf;--hot:#ffcf33;--red:#ff5468;color-scheme:dark}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.ov{position:fixed;inset:0;overflow-y:auto;touch-action:pan-y;background:#10141fee;z-index:2;display:flex;padding:max(16px,env(safe-area-inset-top)) 16px 24px;box-sizing:border-box}
+.box{margin:auto;width:100%;max-width:460px;display:flex;flex-direction:column;gap:10px}
+h1{margin:0;font-size:34px;line-height:1.15;color:var(--hot);text-align:center;font-weight:900}
+p{margin:0;color:var(--mute);text-align:center}
+.row{display:flex;gap:8px}
+button{flex:1;background:var(--panel);color:var(--fg);border:2px solid #2c3652;border-radius:10px;padding:10px 6px;font:700 14px system-ui,sans-serif;cursor:pointer}
+button.on{border-color:var(--hot);color:var(--hot)}
+button.go{background:var(--hot);border-color:var(--hot);color:#241a00;font-size:18px;padding:14px}
+button small{display:block;font-weight:400;color:var(--mute);margin-top:3px}
+a.back{align-self:center;color:var(--hot);text-decoration:none;border:2px solid var(--hot);border-radius:10px;padding:10px 16px;font-weight:800}
+#probe{position:fixed;top:0;left:0;height:env(safe-area-inset-top,0px);width:1px}
+</style>
+<canvas id="c"></canvas><div id="probe"></div>
+<div class="ov" id="ov"><div class="box" id="box"></div></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d'),R=Math.random,TAU=Math.PI*2;
+const rnd=(a,b)=>a+R()*(b-a),pick=a=>a[R()*a.length|0],clamp=(v,a,b)=>v<a?a:v>b?b:v,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let W,H,top0,Z;
+function resize(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);top0=$('probe').offsetHeight;Z=clamp(Math.min(W,H)/560,.62,1.1)}
+addEventListener('resize',resize);resize();
+let save={best:0,ach:[],kills:0};
+try{Object.assign(save,JSON.parse(localStorage.getItem('loandan')||'{}'))}catch(e){}
+const persist=()=>{try{localStorage.setItem('loandan',JSON.stringify(save))}catch(e){}};
+
+/* ---------- âm thanh ---------- */
+let AC,sndOn=true,musT=0,musN=0,noiseBuf;
+function audio(){try{if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();noiseBuf=AC.createBuffer(1,AC.sampleRate*.5,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=R()*2-1}AC.resume()}catch(e){}}
+function beep(f,dur=.08,type='square',vol=.05,slide=0){if(!AC||!sndOn)return;const o=AC.createOscillator(),a=AC.createGain(),t=AC.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f+slide),t+dur);a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(a).connect(AC.destination);o.start(t);o.stop(t+dur)}
+function boomS(v=.2){if(!AC||!sndOn)return;const s=AC.createBufferSource(),a=AC.createGain(),f=AC.createBiquadFilter(),t=AC.currentTime;s.buffer=noiseBuf;f.type='lowpass';f.frequency.value=700;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+.45);s.connect(f).connect(a).connect(AC.destination);s.start(t)}
+function music(dt){musT-=dt;if(musT>0)return;musT=boss()?.14:.2;const bass=[55,55,65,55,73,55,82,65];beep(bass[musN%8],.15,'triangle',.07);if(musN%2)beep(3000,.02,'square',.008);if(musN%16==12)beep(440,.2,'sine',.02,220);musN++}
+
+/* ---------- dữ liệu ---------- */
+const GUNS=[
+{n:'Lục',c:'#ffe27a',dmg:18,cd:.28,spd:720,mag:12,rl:.9,sp:.04,cnt:1,res:1/0},
+{n:'Tiểu liên',c:'#ffd166',dmg:11,cd:.08,spd:760,mag:35,rl:1.3,sp:.12,cnt:1,res:210},
+{n:'Shotgun',c:'#ff9f5a',dmg:12,cd:.7,spd:640,mag:6,rl:1.5,sp:.42,cnt:8,res:42,life:.45},
+{n:'Ngắm tỉa',c:'#9ef0ff',dmg:120,cd:1,spd:1600,mag:5,rl:1.8,sp:0,cnt:1,res:25,pierce:4},
+{n:'Súng phóng',c:'#ff7a5a',dmg:40,cd:.9,spd:460,mag:3,rl:2,sp:.02,cnt:1,res:15,boom:110},
+{n:'Laser',c:'#ff5ad1',dmg:9,cd:.05,spd:1500,mag:80,rl:1.6,sp:0,cnt:1,res:240,pierce:2},
+{n:'Phun lửa',c:'#ff8b1f',dmg:5,cd:.04,spd:380,mag:100,rl:2,sp:.35,cnt:2,res:300,life:.42,burn:1,pierce:9},
+{n:'Minigun',c:'#fff1a8',dmg:10,cd:.045,spd:820,mag:150,rl:3,sp:.18,cnt:1,res:300},
+{n:'Nảy tường',c:'#7dff9b',dmg:22,cd:.22,spd:600,mag:20,rl:1.4,sp:.06,cnt:1,res:100,bounce:4,life:2.2},
+{n:'Vịt cao su',c:'#ffe600',dmg:55,cd:.4,spd:430,mag:10,rl:1.2,sp:.15,cnt:1,res:40,bounce:2,boom:70,duck:1,life:2}];
+const FOES={
+grunt:{hp:45,sp:105,r:15,c:'#ff5468',gun:{dmg:7,cd:1.1,spd:360,sp:.14},range:320,pt:10},
+rush:{hp:30,sp:200,r:12,c:'#ff9f1c',melee:12,pt:12},
+tank:{hp:220,sp:60,r:25,c:'#8d5bd6',gun:{dmg:8,cd:1.8,spd:280,sp:.5,cnt:5},range:300,pt:35},
+snip:{hp:35,sp:80,r:13,c:'#4dd6ff',gun:{dmg:24,cd:2.6,spd:850,sp:0},range:600,pt:25,laser:1},
+bomb:{hp:40,sp:150,r:16,c:'#d6ff3d',kami:1,pt:18},
+medic:{hp:60,sp:95,r:14,c:'#ffffff',heal:1,pt:30},
+ghost:{hp:55,sp:120,r:14,c:'#b7c4ff',gun:{dmg:9,cd:1.2,spd:420,sp:.08},range:300,tp:1,pt:28}};
+const BOSSES=['Trùm Sò','Chị Đại Đầu Gấu','Anh Ba Xe Tăng','Vua Lì Đòn','Bà Hàng Xóm'];
+const NAMES=['Tí Sún','Tèo Gà','Bơ Béo','Mít Ướt','Cu Đơ','Na Cọc','Sáu Lèo','Bảy Nổ'];
+const TAUNT=['đi bán muối 🧂','về quê chăn vịt 🦆','bay màu 🎨','xin phép off 👋','lag rồi anh ơi 📶','đăng xuất khỏi trái đất 🌏'];
+const PERKS=[
+['Đạn to lực','+25% sát thương',p=>p.dm*=1.25],['Tay nhanh','+20% tốc độ bắn',p=>p.fr*=1.2],
+['Trâu bò','+40 máu tối đa, hồi đầy',p=>{p.max+=40;p.hp=p.max}],['Giày xịn','+15% tốc chạy',p=>p.sp*=1.15],
+['Hút máu','Hạ địch hồi 4 máu',p=>p.leech+=4],['Chí mạng','+15% cơ hội x3 sát thương',p=>p.crit+=.15],
+['Thay đạn chớp nhoáng','Nhanh hơn 35%',p=>p.rl*=.65],['Thêm tia','+1 viên mỗi phát',p=>p.multi++],
+['Túi lựu đạn','+3 lựu đạn, nổ to hơn',p=>{p.nade+=3;p.nr+=25}],['Lướt liên hồi','Hồi lướt nhanh 40%',p=>p.dcd*=.6],
+['Giáp phản đòn','+50 khiên',p=>p.shield+=50],['Gọi hội','+1 đồng đội bot',p=>ally()],
+['Drone cưng','Máy bay nhỏ tự bắn',p=>p.drone++],['Nam châm','Hút đồ từ xa',p=>p.mag+=130]];
+const ACH={first:'Phát súng đầu đời',k50:'Sát thủ 50 mạng',k500:'Huyền thoại 500 mạng',combo:'Combo x10',boss:'Diệt trùm',w10:'Sống sót đợt 10',duck:'Tín đồ giáo phái Vịt',nuke:'Bấm nút đỏ',win:'Vua đấu trường'};
+const CLASSES=[['Lính','Cân bằng',{max:100,sp:210}],['Ninja','Nhanh, lướt nhiều',{max:75,sp:265,dcd:.9,crit:.15}],['Xe Tăng','Trâu, hơi ì',{max:180,sp:165,shield:40}]];
+const DIFF=[['Dễ ẹc',.6],['Vừa',1],['Ác mộng',1.6]];
+const MODES=[['wave','Sinh tồn','Từng đợt, trùm mỗi 5 đợt'],['ffa','Đại loạn đấu','Ai 20 mạng trước thắng'],['boss','Boss rush','Toàn trùm']];
+let sel={mode:0,cls:0,diff:1,auto:true,night:false};
+
+/* ---------- trạng thái ---------- */
+const S=1700;let G,state='menu',keys={},mouse={x:0,y:0,down:false},last=0;
+function toast(t){G.feed.unshift({t,l:3.5});G.feed.length=Math.min(G.feed.length,4)}
+function ach(k){if(save.ach.includes(k))return;save.ach.push(k);persist();toast('🏆 '+ACH[k]);beep(880,.2,'sine',.08,400)}
+function hitsWall(x,y,r){if(x<r||y<r||x>S-r||y>S-r)return true;for(const w of G.walls){if(Math.hypot(x-clamp(x,w.x,w.x+w.w),y-clamp(y,w.y,w.y+w.h))<r)return w}return false}
+function spot(far){let x,y,i=0;do{x=rnd(60,S-60);y=rnd(60,S-60);i++}while(i<60&&(hitsWall(x,y,30)||(far&&G.p&&Math.hypot(x-G.p.x,y-G.p.y)<480)));return{x,y}}
+function move(u,dx,dy){if(!hitsWall(u.x+dx,u.y,u.r))u.x+=dx;if(!hitsWall(u.x,u.y+dy,u.r))u.y+=dy}
+function sees(a,b){for(let i=1;i<14;i++){const t=i/14;if(hitsWall(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,2))return false}return true}
+function unit(o){return Object.assign({a:0,cd:rnd(.3,1),flash:0,burn:0,strafe:R()<.5?1:-1,kills:0},o)}
+function foe(type,pos=spot(true),team=1){const f=FOES[type],k=DIFF[sel.diff][1],hp=f.hp*(1+G.wave*.07)*(.6+k*.4);const u=unit({...pos,type,team,hp,max:hp,r:f.r,c:f.c,sp:f.sp*(.8+k*.2),f});G.units.push(u);return u}
+function bossSpawn(){const n=G.bossN++,hp=(900+n*600)*DIFF[sel.diff][1];const u=unit({...spot(true),type:'boss',team:1,boss:1,name:BOSSES[n%BOSSES.length],hp,max:hp,r:46,c:'#ff2d6f',sp:75+n*6,t:0,f:{pt:300}});G.units.push(u);toast('👹 '+u.name+' xuất hiện!');beep(90,.8,'sawtooth',.12,-50)}
+const boss=()=>G&&G.units.find(u=>u.boss);
+function ally(){const p=G.p;G.units.push(unit({x:p.x,y:p.y,ally:1,team:0,name:pick(NAMES),hp:90,max:90,r:14,c:'#45e0a0',sp:190,f:{range:380,gun:{dmg:12,cd:.45,spd:650,sp:.07},pt:0}}))}
+
+function start(){audio();const cl=CLASSES[sel.cls][2];
+G={walls:[],units:[],shots:[],fx:[],items:[],nades:[],feed:[],nums:[],barrels:[],mode:MODES[sel.mode][0],wave:0,bossN:0,score:0,combo:0,ct:0,shake:0,slow:0,rage:0,time:0,pause:0,itemT:5,rain:R()<.3,air:14,cam:{x:S/2,y:S/2}};
+for(let i=0;i<22;i++){const w=R()<.5?{w:rnd(90,200),h:36}:{w:36,h:rnd(90,200)};w.x=rnd(100,S-300);w.y=rnd(100,S-300);if(Math.hypot(w.x+w.w/2-S/2,w.y+w.h/2-S/2)>230)G.walls.push(w)}
+const p=G.p=unit({x:S/2,y:S/2,team:0,name:'Bạn',r:15,c:'#3aa0ff',max:100,hp:100,sp:210,shield:0,crit:.05,dcd:1.8,dm:1,fr:1,rl:1,leech:0,multi:0,nade:3,nr:130,mag:50,drone:0,droneCd:0,dash:0,dashT:0,reload:0,gun:0,ult:0,xp:0,lv:1,...cl});p.hp=p.max;
+p.ammo=GUNS.map(q=>q.mag);p.res=GUNS.map((q,i)=>i<3?q.res:0);p.res[9]=0;
+G.units.push(p);for(let i=0;i<26;i++)G.barrels.push({...spot(true),r:14,hp:20});
+if(G.mode=='ffa'){const k=Object.keys(FOES).filter(t=>FOES[t].gun);for(let i=0;i<8;i++){const u=foe(pick(k),spot(true),i+2);u.name=NAMES[i];u.hp=u.max=100;u.r=15}}
+else nextWave();
+state='play';$('ov').hidden=true}
+function nextWave(){G.wave++;const w=G.wave;if(w>=10)ach('w10');
+if(G.mode=='boss'){bossSpawn();return}
+if(w%5==0)bossSpawn();
+const types=['grunt','rush','snip','bomb','tank','ghost','medic'].slice(0,Math.min(7,1+w));
+for(let i=0;i<Math.min(28,3+w*2);i++)foe(i<3?'grunt':pick(types));
+toast('🌊 Đợt '+w)}
+
+/* ---------- chiến đấu ---------- */
+function part(x,y,c,n=8,s=220){for(let i=0;i<n&&G.fx.length<350;i++){const a=rnd(0,TAU),v=rnd(30,s);G.fx.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rnd(.2,.6),c,r:rnd(2,5)})}}
+function shoot(u,a,gun,dm=1){const n=(gun.cnt||1)+(u===G.p?u.multi:0);for(let i=0;i<n;i++){const s=a+rnd(-gun.sp,gun.sp)/1+(u===G.p&&u.multi?(i-(n-1)/2)*.07:0);G.shots.push({x:u.x+Math.cos(a)*u.r,y:u.y+Math.sin(a)*u.r,vx:Math.cos(s)*gun.spd,vy:Math.sin(s)*gun.spd,team:u.team,own:u,dmg:gun.dmg*dm,c:gun.c||u.c,l:gun.life||1.3,pierce:gun.pierce||0,boom:gun.boom,burn:gun.burn,bounce:gun.bounce||0,duck:gun.duck,hit:new Set(),r:gun.boom?7:gun.burn?6:3.5})}}
+function explode(x,y,rad,dmg,own){boomS();G.shake=Math.max(G.shake,12);part(x,y,'#ffb02e',30,380);part(x,y,'#666',12,150);G.fx.push({x,y,ring:rad,l:.3});
+for(const u of[...G.units])if(dist(u,{x,y})<rad+u.r&&(!own||u.team!=own.team||u===own))hurt(u,u===own?dmg*.25:dmg,own);
+for(const b of G.barrels)if(!b.dead&&Math.hypot(b.x-x,b.y-y)<rad+b.r){b.dead=1;setTimeout(()=>{if(G&&state=='play')explode(b.x,b.y,120,90,own)},90)}}
+function hurt(u,d,by){if(u.hp<=0||u.inv>0)return;const p=G.p;
+if(u===p){if(p.dashT>0)return;if(G.mode!='ffa'||by!==p)d*=DIFF[sel.diff][1];const s=Math.min(p.shield,d);p.shield-=s;d-=s;G.shake=Math.max(G.shake,6);beep(150,.1,'sawtooth',.06,-60);try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}}
+let crit=by===p&&R()<p.crit;if(crit)d*=3;u.hp-=d;u.flash=.08;
+if(by===p&&u!==p){G.nums.push({x:u.x+rnd(-8,8),y:u.y-u.r,t:Math.round(d),c:crit?'#ffcf33':'#fff',l:.7,b:crit});p.ult=Math.min(100,p.ult+d*.04)}
+if(u.hp<=0)die(u,by)}
+function die(u,by){const p=G.p;part(u.x,u.y,u.c,22,300);beep(220,.12,'square',.05,-160);
+if(by&&by!==u)by.kills++;
+if(G.mode=='ffa'){if(by&&by!==u)toast(by.name+' → '+u.name);if(by&&by.kills>=20&&state=='play'){over(by===p);return}}
+if(u===p){if(G.mode=='ffa'){respawn(p);return}over(false);return}
+if(by===p){save.kills++;G.combo++;G.ct=3;G.score+=(u.f.pt||10)*Math.min(10,G.combo);p.hp=Math.min(p.max,p.hp+p.leech);ach('first');if(save.kills>=50)ach('k50');if(save.kills>=500)ach('k500');if(G.combo>=10)ach('combo');
+if([3,5,10,20].includes(G.combo))toast({3:'Ba mạng! 🔥',5:'Điên rồi! 💥',10:'KHÔNG AI CẢN NỔI 😤',20:'Gọi công an đi 🚓'}[G.combo]);else if(R()<.15)toast((u.name||'Một con bot')+' '+pick(TAUNT));
+p.xp+=u.f.pt||10;if(p.xp>=p.lv*120){p.xp-=p.lv*120;p.lv++;G.levelUp=(G.levelUp||0)+1}}
+if(u.boss){ach('boss');for(let i=0;i<6;i++)drop(u.x+rnd(-60,60),u.y+rnd(-60,60));explode(u.x,u.y,160,60,p)}
+else if(R()<.2)drop(u.x,u.y);
+if(G.mode=='ffa'){respawn(u);return}
+G.units.splice(G.units.indexOf(u),1)}
+function respawn(u){const s=spot(true);Object.assign(u,{x:s.x,y:s.y,hp:u.max,inv:1.5,burn:0})}
+const ITEMS={hp:['❤️','Hồi máu'],gun:['🔫','Súng mới'],ammo:['📦','Đạn'],shield:['🛡️','Khiên'],rage:['😡','Nổi điên'],slow:['⏱️','Chậm thời gian'],nuke:['☢️','Bom hạt nhân'],ally:['🤝','Đồng đội'],nade:['💣','Lựu đạn']};
+function drop(x,y){const t=R()<.015?'nuke':pick(['hp','hp','gun','gun','ammo','ammo','shield','rage','slow','ally','nade']);G.items.push({x,y,t,l:15})}
+function take(it){const p=G.p;beep(600,.12,'sine',.07,500);let m=ITEMS[it.t][1];
+if(it.t=='hp')p.hp=Math.min(p.max,p.hp+40);
+if(it.t=='gun'){const i=1+(R()*9|0);p.res[i]+=GUNS[i].res;p.gun=i;p.reload=0;m='Nhặt được '+GUNS[i].n;if(i==9)ach('duck')}
+if(it.t=='ammo')GUNS.forEach((q,i)=>{if(p.res[i]>0||p.ammo[i]>0&&i<3)p.res[i]+=Math.ceil(q.res/3)||0});
+if(it.t=='shield')p.shield+=40;if(it.t=='rage')G.rage=8;if(it.t=='slow')G.slow=6;if(it.t=='nade')p.nade+=2;
+if(it.t=='ally'){if(G.mode!='ffa'&&G.units.filter(u=>u.ally).length<4)ally();else p.shield+=25}
+if(it.t=='nuke'){ach('nuke');G.white=1;boomS(.5);G.shake=30;for(const u of[...G.units])if(u!==p&&u.team!=0)hurt(u,u.boss?500:9999,p)}
+toast(ITEMS[it.t][0]+' '+m)}
+function nade(){const p=G.p;if(state!='play'||p.nade<=0)return;p.nade--;const t=nearest(p),a=t&&(sel.auto||touchMode)?Math.atan2(t.y-p.y,t.x-p.x):p.a,d=t&&(sel.auto||touchMode)?Math.min(420,dist(p,t)):320;G.nades.push({x:p.x,y:p.y,vx:Math.cos(a)*d/.7,vy:Math.sin(a)*d/.7,l:.8})}
+function dash(){const p=G.p;if(state!='play'||p.dash>0)return;p.dash=p.dcd;p.dashT=.18;beep(300,.15,'sine',.08,600)}
+function ult(){const p=G.p;if(state!='play'||p.ult<100)return;p.ult=0;for(let i=0;i<48;i++)shoot(p,i/48*TAU,{dmg:45,spd:650,sp:0,pierce:3,c:'#7df9ff',cnt:1},p.dm);boomS(.3);G.shake=18;toast('🌀 MƯA ĐẠN!')}
+function swap(){const p=G.p;if(state!='play')return;let i=p.gun;do i=(i+1)%GUNS.length;while(i&&p.ammo[i]+p.res[i]<=0);if(i&&p.res[i]<=0&&!(i<3)&&p.ammo[i]<=0)i=0;p.gun=i;p.reload=0;beep(500,.05)}
+function reload(){const p=G.p,i=p.gun;if(!p.reload&&p.ammo[i]<GUNS[i].mag&&p.res[i]>0){p.reload=GUNS[i].rl*p.rl;beep(250,.06)}}
+function nearest(u){let b,bd=720;for(const o of G.units)if(o.team!=u.team){const d=dist(u,o);if(d<bd&&sees(u,o)){b=o;bd=d}}return b}
+
+/* ---------- cập nhật ---------- */
+function update(dt){const p=G.p;G.time+=dt;const et=G.slow>0?dt*.4:dt;
+for(const k of['slow','rage','shake','white'])if(G[k]>0)G[k]-=dt*(k=='shake'?30:1);
+if((G.ct-=dt)<=0)G.combo=0;
+let mx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),my=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+if(stickL.id!=null){mx=stickL.x;my=stickL.y}
+const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
+if(ml>.1){p.lx=mx;p.ly=my}
+p.dash-=dt;p.inv-=dt;let spd=p.sp*(G.rage>0?1.25:1);
+if(p.dashT>0){p.dashT-=dt;move(p,(p.lx??1)*900*dt,(p.ly??0)*900*dt);G.fx.push({x:p.x,y:p.y,vx:0,vy:0,l:.25,c:'#3aa0ff',r:12})}else move(p,mx*spd*dt,my*spd*dt);
+let fire=false,t;
+if(touchMode){if(stickR.id!=null&&Math.hypot(stickR.x,stickR.y)>.25){p.a=Math.atan2(stickR.y,stickR.x);fire=true}else if(sel.auto&&(t=nearest(p))){p.a=Math.atan2(t.y-p.y,t.x-p.x);fire=true}else if(ml>.1)p.a=Math.atan2(my,mx)}
+else{p.a=Math.atan2((mouse.y-H/2)/Z+G.cam.y-p.y,(mouse.x-W/2)/Z+G.cam.x-p.x);fire=mouse.down||keys[' ']}
+const gun=GUNS[p.gun];p.cd-=dt;
+if(p.reload>0){p.reload-=dt;if(p.reload<=0){const n=Math.min(gun.mag-p.ammo[p.gun],p.res[p.gun]);p.ammo[p.gun]+=n;p.res[p.gun]-=n;p.reload=0}}
+else if(p.ammo[p.gun]<=0){if(p.res[p.gun]>0)reload();else p.gun=0}
+else if(fire&&p.cd<=0){p.cd=gun.cd/p.fr/(G.rage>0?1.7:1);p.ammo[p.gun]--;shoot(p,p.a,gun,p.dm*(G.rage>0?1.3:1));beep(gun.duck?700:p.gun==3?120:p.gun==5?1200:rnd(160,200),gun.duck?.15:.06,p.gun==3?'sawtooth':'square',.035,gun.duck?-400:-100);if(p.gun==2||p.gun==3)G.shake=Math.max(G.shake,5)}
+if(p.drone){p.droneCd-=dt;if(p.droneCd<=0&&(t=nearest(p))){p.droneCd=.6/p.drone;shoot({x:p.x+30,y:p.y-30,r:4,team:0,multi:0},Math.atan2(t.y-p.y+30,t.x-p.x-30),{dmg:10,spd:700,sp:.03,c:'#7df9ff'})}}
+for(const u of[...G.units]){u.flash-=dt;if(u.burn>0){u.burn-=et;hurt(u,14*et,u.burner);if(R()<.2)part(u.x,u.y,'#ff8b1f',1,60)}
+if(u===p||u.hp<=0||state!='play')continue;u.inv-=dt;u.cd-=et;
+if(u.boss){bossAI(u,et);continue}
+let tg=nearest(u);
+if(!tg){let bd=1e9;for(const o of G.units)if(o.team!=u.team&&dist(u,o)<bd){bd=dist(u,o);tg=o}}
+if(u.f.heal){const h=G.units.find(o=>o!==u&&o.team==u.team&&o.hp<o.max&&dist(u,o)<600);if(h){tg=h;if(dist(u,h)<150){h.hp=Math.min(h.max,h.hp+25*et);if(R()<.1)part(h.x,h.y,'#8f8',1,40)}}}
+let dest=tg,keep=u.f.range?u.f.range*.7:0;
+if(u.ally&&(!tg||dist(u,p)>260)){dest=p;keep=80}
+if(!dest)continue;
+const d=dist(u,dest),a=Math.atan2(dest.y-u.y,dest.x-u.x),clear=sees(u,dest);let va=a,v=u.sp;
+if(keep&&d<keep&&clear){va=a+u.strafe*1.57;v*=.6;if(d<keep*.5)va=a+u.strafe*2.6}
+if(u.f.heal&&dest.team==u.team&&d<90)v=0;
+const ox=u.x,oy=u.y;move(u,Math.cos(va)*v*et,Math.sin(va)*v*et);
+if(Math.hypot(u.x-ox,u.y-oy)<v*et*.4){const s=va+u.strafe*1.4;move(u,Math.cos(s)*v*et,Math.sin(s)*v*et);if(R()<.01)u.strafe*=-1}
+u.a=a;
+if(tg&&tg.team!=u.team){const td=dist(u,tg);
+if(u.f.melee&&td<u.r+tg.r+4&&u.cd<=0){u.cd=.7;hurt(tg,u.f.melee,u)}
+if(u.f.kami&&td<60){u.hp=0;G.units.splice(G.units.indexOf(u),1);explode(u.x,u.y,110,35,u);if(G.mode=='ffa')G.units.push(u),respawn(u);continue}
+if(u.f.gun&&u.cd<=0&&td<u.f.range&&sees(u,tg)){u.cd=u.f.gun.cd*rnd(.8,1.3);u.a=Math.atan2(tg.y-u.y,tg.x-u.x);shoot(u,u.a,u.f.gun)}}
+if(u.f.tp&&u.hp<u.max*.6&&R()<et*.5){part(u.x,u.y,u.c);const s=spot();u.x=s.x;u.y=s.y}}
+/* tách bầy */
+for(let i=0;i<G.units.length;i++)for(let j=i+1;j<G.units.length;j++){const a=G.units[i],b=G.units[j],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,o=a.r+b.r-d;if(o>0){move(a,-dx/d*o/2,-dy/d*o/2);move(b,dx/d*o/2,dy/d*o/2)}}
+for(const s of G.shots){const q=s.team==0?dt:et;s.l-=q;
+for(let k=0;k<3&&s.l>0;k++){const nx=s.x+s.vx*q/3,ny=s.y+s.vy*q/3;
+if(hitsWall(nx,ny,2)){if(s.bounce-->0){if(hitsWall(nx,s.y,2))s.vx*=-1;else s.vy*=-1;beep(900,.03,'sine',.02)}else{s.l=0;part(s.x,s.y,s.c,3,90);if(s.boom)explode(s.x,s.y,s.boom,s.dmg,s.own)}break}
+s.x=nx;s.y=ny;
+const b=G.barrels.find(b=>!b.dead&&Math.hypot(b.x-nx,b.y-ny)<b.r+s.r);
+if(b){b.hp-=s.dmg;s.l=0;if(b.hp<=0){b.dead=1;explode(b.x,b.y,120,90,s.own)}if(s.boom)explode(nx,ny,s.boom,s.dmg,s.own);break}
+for(const u of G.units){if(u.team==s.team||s.hit.has(u)||u.hp<=0||Math.hypot(u.x-nx,u.y-ny)>u.r+s.r)continue;
+s.hit.add(u);if(s.boom){explode(nx,ny,s.boom,s.dmg,s.own);s.l=0}else{if(s.burn){u.burn=2;u.burner=s.own}part(nx,ny,u.c,3,120);hurt(u,s.dmg,s.own);if(s.pierce--<=0)s.l=0}break}}}
+if(state!='play')return;
+G.shots=G.shots.filter(s=>s.l>0);
+for(const n of G.nades){n.l-=dt;if(!hitsWall(n.x+n.vx*dt,n.y,5))n.x+=n.vx*dt;else n.vx*=-.6;if(!hitsWall(n.x,n.y+n.vy*dt,5))n.y+=n.vy*dt;else n.vy*=-.6;n.vx*=.98;n.vy*=.98;if(n.l<=0)explode(n.x,n.y,p.nr,110*p.dm,p)}
+G.nades=G.nades.filter(n=>n.l>0);G.barrels=G.barrels.filter(b=>!b.dead);
+if((G.itemT-=dt)<=0){G.itemT=rnd(5,9);const s=spot();if(G.items.length<10)drop(s.x,s.y);if(G.barrels.length<14)G.barrels.push({...spot(true),r:14,hp:20})}
+for(const i of G.items){i.l-=dt;const d=dist(i,p);if(d<p.mag+20){i.x+=(p.x-i.x)*dt*8;i.y+=(p.y-i.y)*dt*8}if(d<p.r+16){i.l=0;take(i)}}
+G.items=G.items.filter(i=>i.l>0);
+/* không kích ngẫu nhiên */
+if((G.air-=dt)<=0){G.air=rnd(18,30);toast('✈️ Không kích! Né vòng đỏ!');for(let i=0;i<7;i++)G.fx.push({x:clamp(p.x+rnd(-350,350),0,S),y:clamp(p.y+rnd(-350,350),0,S),warn:90,l:1.4+i*.18})}
+for(const f of G.fx){f.l-=dt;if(f.vx!=null){f.x+=f.vx*dt;f.y+=f.vy*dt;f.vx*=.92;f.vy*=.92}if(f.warn&&f.l<=0)explode(f.x,f.y,f.warn,45,null)}
+G.fx=G.fx.filter(f=>f.l>0);
+for(const n of G.nums){n.l-=dt;n.y-=40*dt}G.nums=G.nums.filter(n=>n.l>0);
+for(const f of G.feed)f.l-=dt;G.feed=G.feed.filter(f=>f.l>0);
+if(state=='play'&&G.mode!='ffa'&&!G.units.some(u=>u.team==1)){p.hp=Math.min(p.max,p.hp+25);G.levelUp=(G.levelUp||0)+1;nextWave()}
+if(state=='play'&&G.levelUp){G.levelUp--;perkMenu()}
+music(dt)}
+function bossAI(u,dt){const p=G.p;u.t+=dt;const d=dist(u,p),a=Math.atan2(p.y-u.y,p.x-u.x),ph=(u.t/4|0)%4,rage=u.hp<u.max*.4;u.a=a;
+const v=ph==2?u.sp*3.2:u.sp;if(d>120||ph==2){const ox=u.x,oy=u.y;move(u,Math.cos(a)*v*dt,Math.sin(a)*v*dt);if(Math.hypot(u.x-ox,u.y-oy)<v*dt*.3)move(u,Math.cos(a+1.4)*v*dt,Math.sin(a+1.4)*v*dt)}
+if(d<u.r+p.r+5)hurt(p,30*dt,u);
+if(u.cd>0)return;const q={dmg:9,spd:300,sp:0,c:'#ff2d6f',life:3};
+if(ph==0){u.cd=rage?.45:.7;for(let i=0;i<14;i++)shoot(u,i/14*TAU+u.t,q)}
+else if(ph==1){u.cd=rage?.08:.13;shoot(u,u.t*5,q);shoot(u,u.t*5+Math.PI,q)}
+else if(ph==2){u.cd=.5;shoot(u,a,{...q,sp:.3,cnt:4})}
+else{u.cd=1.5;shoot(u,a,{...q,spd:420,boom:80,dmg:18});if(G.units.length<16)foe(pick(['rush','bomb','grunt']),{x:u.x,y:u.y})}}
+
+/* ---------- vẽ ---------- */
+function circ(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}
+function text(t,x,y,size=13,c='#fff',al='center'){g.font='800 '+size+'px system-ui,sans-serif';g.textAlign=al;g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='#000a';g.strokeText(t,x,y);g.fillStyle=c;g.fillText(t,x,y)}
+function bar(x,y,w,h,v,c){g.fillStyle='#0009';g.fillRect(x,y,w,h);g.fillStyle=c;g.fillRect(x,y,w*clamp(v,0,1),h)}
+function draw(){const p=G.p,c=G.cam;c.x+=(p.x-c.x)*.15;c.y+=(p.y-c.y)*.15;
+g.fillStyle='#090c14';g.fillRect(0,0,W,H);g.save();const sh=Math.max(0,G.shake);g.translate(W/2+rnd(-sh,sh),H/2+rnd(-sh,sh));g.scale(Z,Z);g.translate(-c.x,-c.y);
+g.fillStyle='#1a2236';g.fillRect(0,0,S,S);g.strokeStyle='#24304a';g.lineWidth=2;g.beginPath();for(let i=0;i<=S;i+=85){g.moveTo(i,0);g.lineTo(i,S);g.moveTo(0,i);g.lineTo(S,i)}g.stroke();
+g.strokeStyle='#ffcf33';g.lineWidth=6;g.strokeRect(0,0,S,S);
+for(const f of G.fx)if(f.warn){g.strokeStyle='#ff5468';g.lineWidth=3;g.beginPath();g.arc(f.x,f.y,f.warn,0,TAU);g.stroke();circ(f.x,f.y,f.warn*clamp(1-f.l/1.5,0,1),'#ff546833')}
+for(const w of G.walls){g.fillStyle='#0006';g.fillRect(w.x+6,w.y+8,w.w,w.h);g.fillStyle='#52607f';g.fillRect(w.x,w.y,w.w,w.h);g.fillStyle='#6b7a9d';g.fillRect(w.x,w.y,w.w,8)}
+for(const b of G.barrels){circ(b.x,b.y,b.r,'#d9463e');text('🛢️',b.x,b.y,16)}
+for(const i of G.items){if(i.l<3&&(i.l*8|0)%2)continue;const y=i.y+Math.sin(G.time*5+i.x)*3;circ(i.x,y,16,'#ffffff30');text(ITEMS[i.t][0],i.x,y,19)}
+for(const u of G.units){if(u.f?.laser&&u.cd<.8){g.strokeStyle='#ff5468aa';g.lineWidth=1.5;g.beginPath();g.moveTo(u.x,u.y);g.lineTo(u.x+Math.cos(u.a)*600,u.y+Math.sin(u.a)*600);g.stroke()}
+g.globalAlpha=u.inv>0?.45:u.f?.tp?.7:1;circ(u.x+4,u.y+6,u.r,'#0005');
+g.save();g.translate(u.x,u.y);g.rotate(u.a);g.fillStyle=u===p?GUNS[p.gun].c:'#cdd5ea';g.fillRect(u.r*.4,-4,u.r+6,8);circ(0,0,u.r,u.flash>0?'#fff':u.c);circ(u.r*.4,-u.r*.35,u.r*.2,'#fff');circ(u.r*.4,u.r*.35,u.r*.2,'#fff');circ(u.r*.48,-u.r*.35,u.r*.1,'#000');circ(u.r*.48,u.r*.35,u.r*.1,'#000');g.restore();g.globalAlpha=1;
+if(u.boss)text('👑',u.x,u.y-u.r-18,24);else if(u!==p){bar(u.x-18,u.y-u.r-10,36,4,u.hp/u.max,u.team==0?'#45e0a0':'#ff5468');if(u.name)text(u.name,u.x,u.y-u.r-19,10)}
+if(u.f?.heal)text('✚',u.x,u.y,16,'#e33');if(u.f?.kami)text('💣',u.x,u.y,15)}
+if(p.shield>0){g.strokeStyle='#7df9ff';g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,p.r+7,0,TAU);g.stroke()}
+if(p.drone)circ(p.x+30,p.y-30+Math.sin(G.time*8)*3,7,'#7df9ff');
+for(const s of G.shots){if(s.duck)text('🦆',s.x,s.y,20);else circ(s.x,s.y,s.r,s.c)}
+for(const n of G.nades)text('💣',n.x,n.y,20);
+for(const f of G.fx){if(f.ring){g.strokeStyle='rgba(255,220,120,'+f.l*3+')';g.lineWidth=8;g.beginPath();g.arc(f.x,f.y,f.ring*(1-f.l*2),0,TAU);g.stroke()}else if(!f.warn){g.globalAlpha=clamp(f.l*3,0,1);circ(f.x,f.y,f.r,f.c);g.globalAlpha=1}}
+for(const n of G.nums)text(n.t+(n.b?'!':''),n.x,n.y,n.b?20:13,n.c);
+g.restore();
+if(sel.night){const gr=g.createRadialGradient(W/2,H/2,60,W/2,H/2,330*Z);gr.addColorStop(0,'#0000');gr.addColorStop(1,'#000e');g.fillStyle=gr;g.fillRect(0,0,W,H)}
+if(G.rain){g.strokeStyle='#9cc7ff44';g.lineWidth=1;g.beginPath();for(let i=0;i<70;i++){const x=(i*97+G.time*90)%W,y=(i*53+G.time*700)%H;g.moveTo(x,y);g.lineTo(x-3,y+14)}g.stroke()}
+if(G.slow>0){g.fillStyle='#4060ff22';g.fillRect(0,0,W,H)}if(G.rage>0){g.fillStyle='#ff000018';g.fillRect(0,0,W,H)}
+if(G.white>0){g.fillStyle='rgba(255,255,255,'+clamp(G.white,0,1)+')';g.fillRect(0,0,W,H)}
+hud()}
+function hud(){const p=G.p,t=top0+8,gun=GUNS[p.gun];
+bar(12,t,150,14,p.hp/p.max,p.hp<p.max*.3?'#ff5468':'#45e0a0');text(Math.ceil(Math.max(0,p.hp))+(p.shield>0?' +🛡️'+Math.ceil(p.shield):''),87,t+8,11);
+bar(12,t+18,150,6,p.xp/(p.lv*120),'#b68cff');bar(12,t+27,150,6,p.ult/100,'#7df9ff');
+text('Cấp '+p.lv+'  ·  '+(G.mode=='ffa'?p.kills+'/20 mạng':'Đợt '+G.wave),12,t+46,13,'#fff','left');
+text(G.score+' điểm'+(G.combo>1?'  x'+Math.min(10,G.combo):''),12,t+64,13,'#ffcf33','left');
+text(gun.n+'  '+p.ammo[p.gun]+'/'+(p.res[p.gun]==1/0?'∞':p.res[p.gun])+(p.reload>0?'  ⏳':''),W/2,H-(touchMode?190:30),16,gun.c);
+const m=92,mx=W-m-10,k=m/S;g.fillStyle='#000a';g.fillRect(mx,t,m,m);for(const w of G.walls){g.fillStyle='#667';g.fillRect(mx+w.x*k,t+w.y*k,w.w*k,w.h*k)}for(const u of G.units)circ(mx+u.x*k,t+u.y*k,u===p?3:u.boss?5:2,u===p?'#fff':u.team==0?'#45e0a0':'#ff5468');
+let y=t+m+14;for(const f of G.feed){text(f.t,W-10,y,12,'#fff','right');y+=18}
+if(G.mode=='ffa'){[...G.units].sort((a,b)=>b.kills-a.kills).slice(0,4).forEach((u,i)=>text((i+1)+'. '+u.name+' '+u.kills,12,t+88+i*16,11,u===p?'#ffcf33':'#cbd3ee','left'))}
+const b=boss();if(b){const bw=Math.min(360,W-40),by=t+(G.mode=='ffa'?160:112);bar((W-bw)/2,by,bw,12,b.hp/b.max,'#ff2d6f');text(b.name,W/2,by+24,13)}
+for(const q of btns()){g.globalAlpha=.85;circ(q.x,q.y,q.r,q.off?'#333a':'#2c3652cc');g.globalAlpha=1;text(q.i,q.x,q.y-3,q.r*.7);if(q.s)text(q.s,q.x,q.y+q.r*.55,10)}
+if(touchMode)for(const s of[stickL,stickR])if(s.id!=null){circ(s.ox,s.oy,52,'#ffffff18');circ(s.ox+s.x*40,s.oy+s.y*40,24,'#ffffff66')}
+if(!touchMode)text('WASD chạy · chuột bắn · Q đổi súng · R thay đạn · G lựu đạn · Shift lướt · E tuyệt chiêu · P dừng',W/2,H-10,10,'#93a0bf')}
+function btns(){const p=G.p,y=H-132,x=W-34;return[
+{i:'💨',x,y:y-4,r:24,f:dash,off:p.dash>0},{i:'💣',x:x-56,y,r:24,f:nade,s:p.nade,off:!p.nade},
+{i:'🌀',x:x-112,y,r:24,f:ult,off:p.ult<100,s:p.ult<100?(p.ult|0)+'%':'XẢ!'},
+{i:'🔁',x:34,y,r:24,f:swap},{i:'♻️',x:90,y,r:24,f:reload},
+{i:'⏸️',x:W-128,y:top0+28,r:18,f:pause}]}
+
+/* ---------- điều khiển ---------- */
+let touchMode=matchMedia('(pointer:coarse)').matches;
+const stickL={id:null,x:0,y:0},stickR={id:null,x:0,y:0};
+cv.addEventListener('pointerdown',e=>{e.preventDefault();audio();if(state!='play')return;touchMode=e.pointerType!='mouse';
+for(const q of btns())if(Math.hypot(e.clientX-q.x,e.clientY-q.y)<q.r+6){q.f();return}
+if(!touchMode){mouse.down=true;mouse.x=e.clientX;mouse.y=e.clientY;return}
+const s=e.clientX<W/2?stickL:stickR;Object.assign(s,{id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0})});
+addEventListener('pointermove',e=>{if(e.pointerType=='mouse'){mouse.x=e.clientX;mouse.y=e.clientY}for(const s of[stickL,stickR])if(s.id===e.pointerId){let x=(e.clientX-s.ox)/45,y=(e.clientY-s.oy)/45,l=Math.hypot(x,y);if(l>1){x/=l;y/=l}s.x=x;s.y=y}});
+function up(e){if(e.pointerType=='mouse')mouse.down=false;for(const s of[stickL,stickR])if(s.id===e.pointerId)s.id=null}
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+cv.addEventListener('contextmenu',e=>{e.preventDefault()});
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(state=='play'&&(k==' '||k.startsWith('arrow')))e.preventDefault();if(!G)return;if(!e.repeat){if(k=='q')swap();if(k=='r')reload();if(k=='g')nade();if(k=='shift')dash();if(k=='e')ult();if(k=='p'||k=='escape')state=='pause'?resume():pause()}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function release(){keys={};mouse.down=false;stickL.id=stickR.id=null}
+addEventListener('blur',release);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state=='play')pause()});
+
+/* ---------- menu ---------- */
+function show(html){$('box').innerHTML=html;$('ov').hidden=false;release()}
+function btn(label,fn,cls=''){const b=document.createElement('button');b.innerHTML=label;b.className=cls;b.onclick=fn;return b}
+function row(list){const d=document.createElement('div');d.className='row';d.append(...list);$('box').append(d)}
+function menu(){state='menu';show('<h1>LOẠN ĐẠN<br>ĐẠI CHIẾN</h1><p>Kỷ lục '+save.best+' điểm · '+save.kills+' mạng · 🏆 '+save.ach.length+'/'+Object.keys(ACH).length+'</p>');
+const group=(key,arr)=>row(arr.map((m,i)=>btn(m[0]+(m[1]?'<small>'+m[1]+'</small>':''),()=>{sel[key]=i;menu()},sel[key]==i?'on':'')));
+group('mode',MODES.map(m=>[m[1],m[2]]));group('cls',CLASSES);group('diff',DIFF.map(d=>[d[0]]));
+row([btn('Tự ngắm: '+(sel.auto?'BẬT':'TẮT'),()=>{sel.auto=!sel.auto;menu()}),btn(sel.night?'🌙 Đêm':'☀️ Ngày',()=>{sel.night=!sel.night;menu()}),btn(sndOn?'🔊':'🔇',()=>{sndOn=!sndOn;menu()})]);
+row([btn('VÀO TRẬN 🔫',start,'go')]);
+$('box').insertAdjacentHTML('beforeend','<a class="back" href="./index.html">← Loạn 592</a><p>Điện thoại: ngón trái chạy, ngón phải ngắm bắn.<br>Máy tính: WASD và chuột.</p>')}
+function perkMenu(){state='perk';show('<h1>Lên đời!</h1><p>Chọn 1 món, đừng tham</p>');const pool=PERKS.filter(q=>!(G.mode=='ffa'&&q[0]=='Gọi hội'));
+pool.sort(()=>R()-.5).slice(0,3).forEach(q=>row([btn(q[0]+'<small>'+q[1]+'</small>',()=>{q[2](G.p);resume()})]))}
+function pause(){if(state!='play')return;state='pause';show('<h1>Tạm dừng</h1><p>Đi đái nhanh rồi vào</p>');row([btn('Chơi tiếp',resume,'go')]);row([btn('Về menu',menu)])}
+function resume(){state='play';$('ov').hidden=true;release()}
+function over(win){state='over';const best=G.score>save.best;if(best)save.best=G.score;if(win)ach('win');persist();boomS(.3);
+show('<h1>'+(win?'BẠN THẮNG! 🏆':'TOANG RỒI 💀')+'</h1><p>'+(win?'Cả đấu trường gọi bạn bằng sếp':pick(['Bot cười vào mặt bạn','Tại mạng lag, chắc chắn luôn','Súng ngon mà tay hơi gà']))+'</p><p>'+G.score+' điểm · '+G.p.kills+' mạng · cấp '+G.p.lv+(best?' · KỶ LỤC MỚI!':'')+'</p><p>'+save.ach.map(a=>ACH[a]).join(' · ')+'</p>');
+row([btn('Phục thù',start,'go')]);row([btn('Về menu',menu)])}
+function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;if(state=='play')update(dt);if(G&&state!='menu')draw();else{g.fillStyle='#10141f';g.fillRect(0,0,W,H)}requestAnimationFrame(loop)}
+menu();requestAnimationFrame(loop);
+</script>
+
+</body></html>
